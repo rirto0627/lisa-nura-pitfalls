@@ -148,4 +148,10 @@ Weston 輸出加 `transform=rotate-90`，方向是猜的（猜錯就改 `rotate-
 
 手機沒有電池供電的時鐘，每次開機都是 1970 年。解法是等 Wi-Fi 拿到 DHCP 租約後，用 busybox 的 `ntpd -n -q` 對時並重試。踩到的小坑：同一台機器上**不同來源的 busybox 功能不一樣**，Magisk 附的那份沒有 `ntpd`，Alpine 自己的 busybox 才有。校時後 `docker pull` 的 TLS 錯誤就消失了。
 
-目前還沒做：固定 SSH 主機金鑰、文字大小與螢幕旋轉。
+## 後記四：固定 SSH 主機金鑰，以及沒有螢幕也能看畫面的除錯法
+
+- **固定主機金鑰**：金鑰不要燒進映像（映像會被分享），改成第一次開機時在手機上產生，存到 microSD 可寫的分區，之後每次載入。兩次開機指紋相同，就能用嚴格的主機檢查連線。
+- **遠端看畫面**：沒有 adb 就自己做。GTK 程式收到 `SIGUSR1` 時，把自己的視窗用 `gtk_widget_draw` 畫到 cairo 圖像表面並存成 PNG，電腦用 SSH 拉回來看。比去碰 Weston 的截圖協定簡單得多。
+- **PowerShell 5.1 的雷**：用管線把腳本送進 `ssh` 會多帶 UTF-8 BOM 與 CRLF，手機上就變成 `echo: not found`、`invalid number '1\r'`。解法是寫成 LF、無 BOM 的暫存檔，再用 `cmd /c "ssh ... < file"` 送。二進位檔（PNG）也要這樣取回，不能直接用 PowerShell 管線。
+
+目前還沒做：文字大小與螢幕旋轉。
