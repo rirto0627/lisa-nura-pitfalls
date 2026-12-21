@@ -134,4 +134,14 @@ Weston 輸出加 `transform=rotate-90`，方向是猜的（猜錯就改 `rotate-
 2. **非特權介面怎麼調亮度**：介面以 UID 65534 執行，不能寫 `/sys/class/backlight`。做法是介面寫一個檔案到自己的家目錄，root 端的小迴圈每秒讀取並套用，兩邊權限分開。
 3. **`actual_brightness` 在這顆面板驅動上永遠讀回 0**：別拿它驗證亮度，直接用眼睛看。另外，拖滑桿時橫向位移很容易被「左右滑換頁」手勢吃掉，要先判斷手勢起點是否在滑桿範圍內。
 
-設定目前只活在 RAM，重開機會還原：記錄用的 LISA_PROOF 是放在記憶體裡的暫時磁碟，要持久化就得動 microSD 的唯讀設計。
+## 後記二：SSH、遠端回 fastboot、設定持久化，以及幾個更荒謬的坑
+
+1. **SSH 連不上其實是網段問題**：電腦只有有線網路時，手機連的 Wi-Fi 不一定和電腦同網段。確認同網段後，掃區網 22 埠、讀 SSH banner（`dropbear`）就能找到手機，不用猜 IP。
+2. **主機金鑰每次開機都變**：dropbear 的金鑰放在 RAM，下次開機指紋不同。自己的裝置可關掉嚴格檢查，或把固定金鑰燒進映像。
+3. **遠端指令讀不到環境變數**：`ssh host cmd` 不會載入 `.profile`，所以 `docker` 找不到 socket。用 `sh -lc` 或明確設 `DOCKER_HOST`。
+4. **手機時鐘每次開機都是 1970 年**：`docker pull` 報 `x509: certificate has expired or is not yet valid`，其實是對時問題。校時後就能拉外部映像。
+5. **遠端回 fastboot**：核心支援 `reboot(RESTART2, "bootloader")`，寫一個極小的 C 程式呼叫它，包成 `lisa-fastboot`，SSH 一行就能回到 fastboot，終於不用再按實體按鍵。
+6. **左右滑只在某些頁面失效**：含 `GtkScrolledWindow` 的頁面會搶觸控。解法是在橫向位移超過門檻時主動 `CLAIMED` 這個手勢。想在最外層用 `captured-event` 監看觸控在這個環境收不到，這條路走不通。
+7. **設定要存哪裡**：rootfs 是唯讀、`/run` 是 RAM。但 microSD 的 boot 分區本來就可寫（開機日誌就寫在那），把設定存在那裡，開機時再套用即可。寫入要等值穩定幾秒再 `sync`，避免拖滑桿時狂寫。
+
+目前還沒做：開機自動對時、固定 SSH 主機金鑰、文字大小與螢幕旋轉。
