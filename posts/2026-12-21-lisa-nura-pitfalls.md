@@ -144,4 +144,8 @@ Weston 輸出加 `transform=rotate-90`，方向是猜的（猜錯就改 `rotate-
 6. **左右滑只在某些頁面失效**：含 `GtkScrolledWindow` 的頁面會搶觸控。解法是在橫向位移超過門檻時主動 `CLAIMED` 這個手勢。想在最外層用 `captured-event` 監看觸控在這個環境收不到，這條路走不通。
 7. **設定要存哪裡**：rootfs 是唯讀、`/run` 是 RAM。但 microSD 的 boot 分區本來就可寫（開機日誌就寫在那），把設定存在那裡，開機時再套用即可。寫入要等值穩定幾秒再 `sync`，避免拖滑桿時狂寫。
 
-目前還沒做：開機自動對時、固定 SSH 主機金鑰、文字大小與螢幕旋轉。
+## 後記三：開機自動對時
+
+手機沒有電池供電的時鐘，每次開機都是 1970 年。解法是等 Wi-Fi 拿到 DHCP 租約後，用 busybox 的 `ntpd -n -q` 對時並重試。踩到的小坑：同一台機器上**不同來源的 busybox 功能不一樣**，Magisk 附的那份沒有 `ntpd`，Alpine 自己的 busybox 才有。校時後 `docker pull` 的 TLS 錯誤就消失了。
+
+目前還沒做：固定 SSH 主機金鑰、文字大小與螢幕旋轉。
