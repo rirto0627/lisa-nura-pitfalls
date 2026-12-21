@@ -1,0 +1,129 @@
+# 把手機變成能跑 Docker 的 Linux 節點——一路踩過的坑
+
+> 裝置：Xiaomi 11 Lite 5G NE（`lisa`，Snapdragon 778G）　系統：postmarketOS/Alpine ARM64（microSD）　開機：只用 `fastboot boot`
+
+這是一個純興趣專案：不碰 Android 內部分區，把手機當成「插卡就變 Linux 小伺服器」。下面是我實際走過的路，重點放在**坑**與**怎麼判斷出來的**，希望能幫到做類似事的人。
+
+## 先講設計：怎麼做到「不留痕跡」
+
+- 開機映像是 Magisk 重新打包過的原廠 `boot.img`（header v3），裡面塞了自訂 init、initramfs 與替換過的 kernel。
+- 只用 `fastboot boot xxx.img`，映像只進 RAM，**斷電即還原**，Android 完全不會被改到。
+- rootfs 放 microSD，**唯讀掛載 + RAM overlay**。
+- 沒有 ADB、沒有 SSH，要看結果怎麼辦？我讓手機把日誌寫到一顆 USB 大量儲存裝置（`LISA_PROOF`），插在電腦上就是一個磁碟機裡的 `BOOT.LOG`。想回到 fastboot 只能實體按鍵（電源＋音量下）。
+
+這個「只有一份日誌可看」的限制，決定了後面所有除錯方式：**每個假設都要變成一行日誌**。
+
+## 坑 1：容器要有 CPU 配額與 swap 限制，原廠核心給不了
+
+目標是 `docker run --cpus 0.25 --memory 64m --memory-swap 128m` 真的生效。原廠核心缺了關鍵選項，所以自己編：
+
+- 來源用 LineageOS 的 `android_kernel_xiaomi_sm8350`（固定 commit），在 WSL 裡編。
+- 打開 `CFS_BANDWIDTH`（CPU 配額）、`SWAP`、`MEMCG_SWAP`、`ZRAM`。
+- **關掉 WALT**（高通排程器，和 CFS bandwidth 搭不起來）。
+- cmdline 加 `cgroup_disable=pressure swapaccount=1`。
+- 97 個模組要 **vermagic 完全吻合**，否則一個都載不起來。
+
+驗證靠容器內讀 cgroup：`cpu.max=25000 100000`、`nr_throttled` 持續增加、5 秒忙迴圈只吃到約 25% CPU，才算真的有效，而不是「參數吃進去了」。
+
+## 坑 2：明明核心支援，Docker 還是說「kernel does not support swap limit」
+
+這是最費時的一個。核心、cgroup 都對，`docker info` 卻警告 swap 限制不支援。
+
+追到 moby 原始碼才發現：cgroup v2 下，Docker 判斷 swap 限制是讀**daemon 自己所在 cgroup** 的 `memory.swap.max`（透過 `/proc/self/cgroup`）。我的 `dockerd` 跑在根 cgroup，根 cgroup 沒有這個檔案。
+
+解法：讓 `dockerd` 跑在子 cgroup，並先在根的 `cgroup.subtree_control` 開啟 `+cpu +cpuset +io +memory +pids`。
+
+然後我又踩了第二層：
+
+```sh
+# 錯：子 shell 裡的 $$ 是「父 shell」的 PID，dockerd 還是留在根 cgroup
+( echo $$ > /sys/fs/cgroup/lisa-docker/cgroup.procs; exec dockerd ... ) &
+
+# 對：用 /bin/sh -c 讓 $$ 是即將 exec 成 dockerd 的那個行程
+/bin/sh -c 'echo $$ > /sys/fs/cgroup/lisa-docker/cgroup.procs; exec dockerd ...' &
+```
+
+用日誌驗證：`docker_dockerd_cgroup=0::/lisa-docker`、`memory.swap.max=67108864`，警告消失。
+
+**教訓：看到「不支援」先別怪核心，去查執行環境自己判斷「支援」的那段程式碼。**
+
+## 坑 3：Windows 寫的腳本在手機上變成 `not found`
+
+手機上報 `docker-probe: not found`，rc=127，但檔案明明在。
+
+原因：我在 Windows 用 Python `write_text` 產生腳本，換行變成 CRLF，shebang 變成 `#!/bin/sh\r`，系統去找一個叫 `sh\r` 的直譯器。
+
+解法：一律用 `write_bytes` 或 `newline="\n"` 輸出。順帶一提，Windows 預設編碼是 cp950，讀 UTF-8 的 C 檔會噴 `UnicodeDecodeError`，要明確傳 `encoding="utf8"`。
+
+另外 Git Bash 會把 `/mnt/...` 當成 Windows 路徑改寫，呼叫 `wsl.exe` 前要 `export MSYS_NO_PATHCONV=1`。
+
+## 坑 4：Wi-Fi「掃得到卻連不上」，結果是我自己把 SSID 切錯
+
+這個坑最丟臉，也最值得記下來。
+
+症狀：`SCANNING` → association failed，換了好幾輪。我花了大量時間往「區域碼」方向查：
+
+- 高通 qca6750 是 self-managed regdomain，`iw reg set TW` 完全沒用，韌體鎖定 24 個頻道。
+- WPSS 要靠 `/sys/kernel/icnss/wpss_boot` 手動拉起來。
+
+這些都是真的，**但跟問題無關**。
+
+最後靠加診斷才破案：記錄各頻段掃描統計、對目標 SSID 做 directed scan、並（經使用者同意，且事後刪除）列出完整 AP 清單，發現目標熱點就在 2447 MHz、訊號 −30 dBm，非常強。
+
+真正的原因：使用者貼給我的是
+
+```
+SSID:xxx Wi-Fi
+password:...
+```
+
+我用 `\S+` 取 SSID，**SSID 中間有空白，被我截成前半段**。
+
+**教訓：**
+1. 有空白的 SSID 一定要整行讀取。
+2. 「掃得到、連不上」先確認你送去的名稱和 BSS 清單裡的**逐字相同**，再去懷疑韌體與法規。
+3. 診斷日誌要有「看到了多少、看到的是不是我要的」這種**對照式**輸出，不要只寫 pass/fail。
+4. 會洩漏鄰居 SSID 的診斷用完就刪，原始碼裡的那行也要拿掉。
+
+## 坑 5：Dashboard 只顯示預設訊息
+
+介面一開始只會顯示「Waiting for…」這類預設文字。原因是容器資料根本沒人寫給它。
+
+做法：以 root 跑的探針每 3 秒把 `docker ps / stats / inspect` 的結果寫成 `/run/lisa/edge/workloads.status`，GTK3 Wayland 介面（以 UID 65534 的非特權帳號執行）只**讀檔**。這樣：
+
+- 介面崩潰不會影響 Docker。
+- 特權與非特權分得很清楚。
+- 日誌與畫面用同一份狀態檔，驗證時兩邊對得起來。
+
+## 坑 6：橫向 UI——旋轉方向靠猜，驗證靠日誌
+
+Weston 輸出加 `transform=rotate-90`，方向是猜的（猜錯就改 `rotate-270`）。介面改成：
+
+- 首頁 4 個方塊按鈕，點入子頁，左上「‹ Home」返回。
+- 子頁內左右滑動切換頁面（水平位移 ≥150 px 且 ≥ 2 倍垂直位移，只吃觸控）。
+
+沒有螢幕截圖可用，所以每個互動都印一行：`dashboard_touch=enter|page|exit-to-home`、`dashboard_touch=swipe left dx=-216`。實機測試後比對日誌，確認不是「看起來可以」，而是「事件真的發生」。
+
+## 結果
+
+| 項目 | 結果 |
+|---|---|
+| CPU 配額（0.25 核） | 通過：約 25% 使用率，持續被節流 |
+| swap 限制（64M + 64M） | 通過：`memory.swap.max=67108864` |
+| 容器 DNS / HTTP 對外 | 通過 |
+| Wi-Fi（DHCP / 閘道 / DNS） | 通過（SSID 修正後） |
+| 橫向觸控 UI | 實機通過 |
+
+## 給想做類似事的人：踩坑清單
+
+1. 沒有 ADB 的環境，先做「日誌通道」，再做功能。
+2. 每個假設寫成一行可 grep 的日誌。
+3. 「不支援」先去讀判斷程式碼，不要先改核心。
+4. 跨平台產生的腳本檢查換行（CRLF）。
+5. 使用者提供的字串別自己切，特別是 SSID。
+6. 診斷資料要含個資（鄰居 SSID、密碼）時：先徵得同意、只暫存、用完刪。
+7. 全程 `fastboot boot`，永遠留一條路回原廠系統。
+
+## 還沒測的
+
+斷線重連、長時間穩定性、外部 registry 拉映像與 Compose、重開機後設定保存、容器內 HTTPS。下一步是加上設定頁（語言、亮度）與可點選切換的連接埠／拓樸／容器／儲存圖表。
