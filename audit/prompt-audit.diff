@@ -1,0 +1,211 @@
+diff -u -r a/banner-design/SKILL.md b/banner-design/SKILL.md
+--- a/banner-design/SKILL.md
++++ b/banner-design/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: banner-design
+-description: "Design banners for social media, ads, website heroes, creative assets, and print. Multiple art direction options with AI-generated visuals. Actions: design, create, generate banner. Platforms: Facebook, Twitter/X, LinkedIn, YouTube, Instagram, Google Display, website hero, print. Styles: minimalist, gradient, bold typography, photo-based, illustrated, geometric, retro, glassmorphism, 3D, neon, duotone, editorial, collage. Uses ui-ux-pro-max, frontend-design, ai-artist, ai-multimodal skills."
++description: "Design banners for social media, ads, website heroes, creative assets, and print. Multiple art direction options with AI-generated visuals. Actions: design, create, generate banner. Platforms: Facebook, Twitter/X, LinkedIn, YouTube, Instagram, Google Display, website hero, print. Styles: minimalist, gradient, bold typography, photo-based, illustrated, geometric, retro, glassmorphism, 3D, neon, duotone, editorial, collage. Uses the ui-ux-pro-max and frontend-design skills."
+ argument-hint: "[platform] [style] [dimensions]"
+ license: MIT
+ metadata:
+@@ -58,70 +58,16 @@
+    - Max 2 typefaces, single CTA, 4.5:1 contrast ratio
+    - Inject brand context via `inject-brand-context.cjs`
+ 
+-2. **Generate visual elements** with `ai-artist` + `ai-multimodal` skills
+-
+-   **a) Search prompt inspiration** (6000+ examples in ai-artist):
+-   ```bash
+-   python3 .claude/skills/ai-artist/scripts/search.py "<banner style keywords>"
+-   ```
+-
+-   **b) Generate with Standard model** (fast, good for backgrounds/patterns):
+-   ```bash
+-   .claude/skills/.venv/bin/python3 .claude/skills/ai-multimodal/scripts/gemini_batch_process.py \
+-     --task generate --model gemini-2.5-flash-image \
+-     --prompt "<banner visual prompt>" --aspect-ratio <platform-ratio> \
+-     --size 2K --output assets/banners/
+-   ```
+-
+-   **c) Generate with Pro model** (4K, complex illustrations/hero visuals):
+-   ```bash
+-   .claude/skills/.venv/bin/python3 .claude/skills/ai-multimodal/scripts/gemini_batch_process.py \
+-     --task generate --model gemini-3-pro-image-preview \
+-     --prompt "<creative banner prompt>" --aspect-ratio <platform-ratio> \
+-     --size 4K --output assets/banners/
+-   ```
+-
+-   **When to use which model:**
+-   | Use Case | Model | Quality |
+-   |----------|-------|---------|
+-   | Backgrounds, gradients, patterns | Standard (Flash) | 2K, fast |
+-   | Hero illustrations, product shots | Pro | 4K, detailed |
+-   | Photorealistic scenes, complex art | Pro | 4K, best quality |
+-   | Quick iterations, A/B variants | Standard (Flash) | 2K, fast |
+-
+-   **Aspect ratios:** `1:1`, `16:9`, `9:16`, `3:4`, `4:3`, `2:3`, `3:2`
+-   Match to platform - e.g., Twitter header = `3:1` (use `3:2` closest), Instagram story = `9:16`
+-
+-   **Pro model prompt tips** (see `ai-artist` references/nano-banana-pro-examples.md):
+-   - Be descriptive: style, lighting, mood, composition, color palette
+-   - Include art direction: "minimalist flat design", "cyberpunk neon", "editorial photography"
+-   - Specify no-text: "no text, no letters, no words" (text overlaid in HTML step)
++2. **Generate visual elements** with an image-generation tool if this session has one; otherwise draw them with CSS/SVG. Ask the generator for no text: text goes on in the HTML step.
+ 
+ 3. **Compose final banner** — overlay text, CTA, logo on generated visual in HTML/CSS
+ 
+ ### Step 4: Export Banners to Images
+ 
+-After designing HTML banners, export each to PNG using `chrome-devtools` skill:
++After designing HTML banners, serve them from a local server and export each to PNG at the exact platform dimensions with whatever browser screenshot tool the session has (the built-in browser or Playwright). Compress files over 5MB.
+ 
+-1. **Serve HTML files** via local server (python http.server or similar)
+-2. **Screenshot each banner** at exact platform dimensions:
+-   ```bash
+-   # Export banner to PNG at exact dimensions
+-   node .claude/skills/chrome-devtools/scripts/screenshot.js \
+-     --url "http://localhost:8765/banner-01-minimalist.html" \
+-     --width 1500 --height 500 \
+-     --output "assets/banners/{campaign}/{variant}-{size}.png"
+-   ```
+-3. **Auto-compress** if >5MB (Sharp compression built-in):
+-   ```bash
+-   # With custom max size threshold
+-   node .claude/skills/chrome-devtools/scripts/screenshot.js \
+-     --url "http://localhost:8765/banner-02-gradient.html" \
+-     --width 1500 --height 500 --max-size 3 \
+-     --output "assets/banners/{campaign}/{variant}-{size}.png"
+-   ```
+ 
+-**Output path convention** (per `assets-organizing` skill):
++**Output path convention**:
+ ```
+ assets/banners/{campaign}/
+ ├── minimalist-1500x500.png
+@@ -139,7 +85,7 @@
+ 
+ Present all exported images side-by-side. For each option show:
+ - Art direction style name
+-- Exported PNG preview (use `ai-multimodal` skill to display if needed)
++- Exported PNG preview
+ - Key design rationale
+ - File path & dimensions
+ 
+diff -u -r a/codebase-memory/SKILL.md b/codebase-memory/SKILL.md
+--- a/codebase-memory/SKILL.md
++++ b/codebase-memory/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: codebase-memory
+-description: "Use the codebase knowledge graph for structural code queries. Triggers on: explore the codebase, understand the architecture, what functions exist, show me the structure, who calls this function, what does X call, trace the call chain, find callers of, show dependencies, impact analysis, dead code, unused functions, high fan-out, refactor candidates, code quality audit, graph query syntax, Cypher query examples, edge types, how to use search_graph."
++description: "Structural code questions answered from the codebase knowledge graph: architecture and structure, call chains and dependencies, change impact, dead code and refactoring candidates, and how to query the graph."
+ ---
+ 
+ # Codebase Memory — Knowledge Graph Tools
+diff -u -r a/design/SKILL.md b/design/SKILL.md
+--- a/design/SKILL.md
++++ b/design/SKILL.md
+@@ -57,16 +57,16 @@
+ 
+ ### Logo: Generate with AI
+ 
+-**ALWAYS** generate output logo images with white background.
++Generate output logo images with a white background.
+ 
+ ```bash
+ python3 ~/.claude/skills/design/scripts/logo/generate.py --brand "TechFlow" --style minimalist --industry tech
+ python3 ~/.claude/skills/design/scripts/logo/generate.py --prompt "coffee shop vintage badge" --style vintage
+ ```
+ 
+-**IMPORTANT:** When scripts fail, try to fix them directly.
++When a script fails, fix the script directly.
+ 
+-After generation, **ALWAYS** ask user about HTML preview via `AskUserQuestion`. If yes, invoke `/ui-ux-pro-max` for gallery.
++After generation, ask user about HTML preview via `AskUserQuestion`. If yes, invoke `/ui-ux-pro-max` for gallery.
+ 
+ ## CIP Design (Built-in)
+ 
+@@ -131,7 +131,7 @@
+ 
+ ## Banner Design (Built-in)
+ 
+-22 art direction styles across social, ads, web, print. Uses `frontend-design`, `ai-artist`, `ai-multimodal`, `chrome-devtools` skills.
++22 art direction styles across social, ads, web, print. Uses the `frontend-design` skill.
+ 
+ Load `references/banner-sizes-and-styles.md` for complete sizes and styles reference.
+ 
+@@ -139,8 +139,8 @@
+ 
+ 1. **Gather requirements** via `AskUserQuestion` — purpose, platform, content, brand, style, quantity
+ 2. **Research** — Activate `ui-ux-pro-max`, browse Pinterest for references
+-3. **Design** — Create HTML/CSS banner with `frontend-design`, generate visuals with `ai-artist`/`ai-multimodal`
+-4. **Export** — Screenshot to PNG at exact dimensions via `chrome-devtools`
++3. **Design** — Create HTML/CSS banner with `frontend-design`, generate visuals with an image-generation tool if one is available, otherwise CSS/SVG
++4. **Export** — Screenshot to PNG at exact dimensions with the built-in browser or Playwright
+ 5. **Present** — Show all options side-by-side, iterate on feedback
+ 
+ ### Banner: Quick Size Reference
+@@ -216,7 +216,7 @@
+ 
+ ## Social Photos (Built-in)
+ 
+-Multi-platform social image design: HTML/CSS → screenshot export. Uses `ui-ux-pro-max`, `brand`, `design-system`, `chrome-devtools` skills.
++Multi-platform social image design: HTML/CSS → screenshot export. Uses `ui-ux-pro-max`, `brand`, `design-system` skills.
+ 
+ Load `references/social-photos-design.md` for sizes, templates, best practices.
+ 
+@@ -225,11 +225,11 @@
+ 1. **Orchestrate** — `project-management` skill for TODO tasks; parallel subagents for independent work
+ 2. **Analyze** — Parse prompt: subject, platforms, style, brand context, content elements
+ 3. **Ideate** — 3-5 concepts, present via `AskUserQuestion`
+-4. **Design** — `/ckm:brand` → `/ckm:design-system` → randomly invoke `/ck:ui-ux-pro-max` OR `/ck:frontend-design`; HTML per idea × size
+-5. **Export** — `chrome-devtools` or Playwright screenshot at exact px (2x deviceScaleFactor)
+-6. **Verify** — Use Chrome MCP or `chrome-devtools` skill to visually inspect exported designs; fix layout/styling issues and re-export
++4. **Design** — `brand` → `design-system` → `ui-ux-pro-max` or `frontend-design`; HTML per idea × size
++5. **Export** — Built-in browser or Playwright screenshot at exact px (2x deviceScaleFactor)
++6. **Verify** — Use the built-in browser to visually inspect exported designs; fix layout/styling issues and re-export
+ 7. **Report** — Summary to `plans/reports/` with design decisions
+-8. **Organize** — Invoke `assets-organizing` skill to sort output files and reports
++8. **Organize** — Sort output files and reports into the output folders
+ 
+ ### Social Photos: Key Sizes
+ 
+@@ -310,4 +310,4 @@
+ ## Integration
+ 
+ **External sub-skills:** brand, design-system, ui-styling
+-**Related Skills:** frontend-design, ui-ux-pro-max, ai-multimodal, chrome-devtools
++**Related Skills:** frontend-design, ui-ux-pro-max
+diff -u -r a/design-system/SKILL.md b/design-system/SKILL.md
+--- a/design-system/SKILL.md
++++ b/design-system/SKILL.md
+@@ -176,7 +176,7 @@
+ 
+ ### Slide Requirements
+ 
+-**ALL slides MUST:**
++Every slide:
+ 1. Import `assets/design-tokens.css` - single source of truth
+ 2. Use CSS variables: `var(--color-primary)`, `var(--slide-bg)`, etc.
+ 3. Use Chart.js for charts (NOT CSS-only bars)
+diff -u -r a/ui-ux-pro-max/SKILL.md b/ui-ux-pro-max/SKILL.md
+--- a/ui-ux-pro-max/SKILL.md
++++ b/ui-ux-pro-max/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: ui-ux-pro-max
+-description: "UI/UX design intelligence. Searchable local database with 67 styles, 161 palettes, 57 font pairings, 25 charts, and 21 stacks (React, Next.js, Vue, Svelte, Astro, SwiftUI, React Native, Flutter, WPF, WinUI 3, UWP, Avalonia, Uno Platform, Nuxt, Nuxt UI, Tailwind, shadcn/ui, Jetpack Compose, Three.js, Angular, Laravel). Use when designing, building, or reviewing UI: pages, components, color schemes, typography, layout, accessibility, animation, or data visualization."
++description: "UI/UX design intelligence. Searchable local database with 67 styles, 161 palettes, 57 font pairings, 25 charts, and 22 stacks (React, Next.js, Vue, Svelte, Astro, SwiftUI, React Native, Flutter, WPF, WinUI 3, UWP, Avalonia, Uno Platform, Nuxt, Nuxt UI, Tailwind, shadcn/ui, Jetpack Compose, Three.js, Angular, Laravel, JavaFX). Use when designing, building, or reviewing UI: pages, components, color schemes, typography, layout, accessibility, animation, or data visualization."
+ ---
+ # UI/UX Pro Max - Design Intelligence
+ 
+@@ -343,7 +343,7 @@
+ - **Product type**: Entertainment (social, video, music, gaming), Tool (scanner, editor, converter), Productivity (task manager, notes, calendar), or hybrid
+ - **Target audience**: C-end consumer users; consider age group, usage context (commute, leisure, work)
+ - **Style keywords**: playful, vibrant, minimal, dark mode, content-first, immersive, etc.
+-- **Stack**: React Native (this project's only tech stack)
++- **Stack**: read it from the project (package.json, pubspec.yaml, Package.swift); ask if there is none
+ 
+ ### Step 2: Generate Design System (REQUIRED)
+ 
