@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lisa Console</title>
+<style>
+:root{--ink:#1c2430;--mute:#5d6877;--line:#dfe3e9;--bg:#f3f5f8;--face:#fff;--blue:#0a5fe0;--blue-soft:#e8f0fe;--ok:#1f9d62;--warn:#b86a00;--bad:#cc2f3c;--off:#8b95a3;--cage:#2b323d;--fs:14px}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:var(--fs)/1.45 "Segoe UI","Noto Sans TC","Microsoft JhengHei","WenQuanYi Zen Hei",sans-serif;color:var(--ink);background:var(--bg);overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #7fb0ff;outline-offset:2px}
+h1,h2,h3,p,dl,dd{margin:0}
+h1{font-size:1.3em;font-weight:600}h2{font-size:1.07em;font-weight:600}
+.num{font-variant-numeric:tabular-nums}
+.app{display:grid;grid-template-columns:84px minmax(0,1fr) 348px;height:100%}
+.app.nopanel{grid-template-columns:84px minmax(0,1fr)}
+.rail{background:var(--face);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:6px;gap:2px}
+.rail button{border:0;background:none;border-radius:8px;flex:1;max-height:82px;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--mute);font-size:.86em;position:relative}
+.rail button[aria-current=page]{background:var(--blue-soft);color:var(--blue);font-weight:600}
+.rail .dot{position:absolute;top:8px;right:18px;min-width:18px;height:18px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;line-height:18px;padding:0 4px}
+svg.i{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+main{overflow:auto;padding:14px 18px;display:flex;flex-direction:column;gap:14px;touch-action:pan-y}
+main>*{flex:none}
+.top{display:flex;align-items:center;gap:12px;min-height:44px}
+.top .sp{flex:1}
+.btn{min-height:44px;border:1px solid var(--line);background:var(--face);border-radius:8px;padding:0 15px;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+.btn:hover{border-color:#b6bfcb}.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}.btn.bad{color:var(--bad);border-color:#efc4c8}
+.btn.pri.bad{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+/* faceplate */
+.plate{background:linear-gradient(#fdfdfe,#e6e9ee);border:1px solid #cfd5dd;border-radius:10px;padding:12px;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px}
+.port{border:0;background:none;border-radius:8px;padding:5px 3px 6px;text-align:center;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px}
+.port .cage{width:100%;height:54px;background:var(--cage);border-radius:4px;color:#dfe6ef;display:grid;place-items:center;position:relative;border-top:5px solid var(--c)}
+.port b{font-size:.93em;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.port small{color:var(--c);font-size:.86em;font-weight:600;white-space:nowrap}
+.port[aria-pressed=true]{background:#fff;box-shadow:0 0 0 2px var(--blue)}
+.port:not([data-sel]) .cage{background:#8a93a2}.s-ok{--c:var(--ok)}.s-warn{--c:var(--warn)}.s-bad{--c:var(--bad)}.s-off{--c:var(--off)}
+.port.s-ok .cage{border-top-color:#35d08a}.port.s-warn .cage{border-top-color:#ffae35}
+.state{color:var(--c);font-weight:600;white-space:nowrap}
+.state:before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:6px}
+.box{background:var(--face);border:1px solid var(--line);border-radius:8px}
+.meter{display:grid;grid-template-columns:7.2em 7em minmax(60px,1fr) 9.2em;align-items:center;gap:12px;padding:0 14px;min-height:46px;border-top:1px solid var(--line)}
+.meter:first-child{border:0}.meter b{font-size:1.2em;font-weight:600}.meter span:last-child{color:var(--mute);text-align:right}
+.meter svg{width:100%;height:30px}
+.alert{display:flex;align-items:center;gap:12px;padding:6px 8px 6px 14px;border-left:4px solid var(--c)}
+.alert div{flex:1}.sub{color:var(--mute);font-size:.93em}
+table{width:100%;border-collapse:collapse}
+th{font-weight:400;color:var(--mute);text-align:left;font-size:.9em}
+th,td{padding:0 12px;height:36px;border-top:1px solid var(--line);white-space:nowrap}
+td{height:52px}thead th{border:0}
+tbody tr[data-sel]{cursor:pointer}tbody tr[data-sel]:hover{background:#f8fafc}tbody tr.on{background:var(--blue-soft)}
+.wrap{overflow-x:auto}
+.bars{display:flex;gap:2px}.bars i{width:5px;height:22px;border-radius:1px;background:var(--c)}
+/* panel */
+aside{background:var(--face);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+aside header{display:flex;align-items:center;gap:11px;padding:12px 8px 10px 16px;border-bottom:1px solid var(--line)}
+aside header div{flex:1;min-width:0}
+.x{border:0;background:none;width:44px;height:44px;border-radius:8px;display:grid;place-items:center;flex:none}
+.pb{overflow:auto;padding:4px 16px 12px;flex:1}
+dl div{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-bottom:1px solid #edf0f4}
+dt{color:var(--mute);flex:none}dd{text-align:right;overflow-wrap:anywhere}
+.cmd{background:#eef1f5;border-radius:6px;padding:10px 12px;margin:10px 0 4px;font-family:Consolas,"DejaVu Sans Mono",monospace;user-select:all;overflow-wrap:anywhere}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 16px 14px;border-top:1px solid var(--line)}
+.set{display:flex;align-items:center;gap:14px;padding:8px 14px;min-height:60px;border-top:1px solid var(--line)}
+.set:first-child{border:0}.set>div:first-child{flex:1}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{min-height:42px;border:0;background:none;padding:0 14px}.seg button[aria-pressed=true]{background:var(--blue);color:#fff}
+input[type=range]{width:210px;height:44px;accent-color:var(--blue)}
+.dev{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}.screen{width:100%;aspect-ratio:1200/540;border:8px solid #1b1f26;border-radius:18px;background:#000;display:block;margin-top:8px}.steps{list-style:none;margin:0;padding:0}.steps li{display:flex;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--line)}
+dialog{border:0;border-radius:12px;padding:20px;width:min(560px,94vw);max-height:94vh;color:inherit;box-shadow:0 18px 60px #1c243055}
+dialog::backdrop{background:#1c243077}
+dialog form,dialog .col{display:flex;flex-direction:column;gap:12px}
+label{display:flex;flex-direction:column;gap:4px;color:var(--mute)}
+input:not([type=range]),select,textarea{min-height:44px;border:1px solid #bcc5d0;border-radius:8px;padding:8px 11px;background:#fff;color:var(--ink);width:100%}
+.row{display:flex;gap:10px}.row>*{flex:1}.end{display:flex;justify-content:flex-end;gap:8px}
+pre{background:#1f2630;color:#dbe4ee;border-radius:8px;padding:12px;margin:0;height:230px;overflow:auto;font:13px/1.5 Consolas,"DejaVu Sans Mono",monospace;white-space:pre-wrap}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:8px;padding:11px 18px;visibility:hidden;z-index:9}
+#toast.on{visibility:visible}
+@media(max-width:1000px){.dev{grid-template-columns:minmax(0,1fr)}.app{grid-template-columns:84px minmax(0,1fr)}aside{position:fixed;right:0;top:0;bottom:0;width:min(348px,100vw);box-shadow:-10px 0 40px #1c243033}}
+@media(max-width:640px){.app,.app.nopanel{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 62px}.rail{grid-row:2;flex-direction:row;border:0;border-top:1px solid var(--line);padding:3px}.rail button{font-size:.78em}.rail .dot{right:8px}main{padding:10px}.plate{grid-template-columns:repeat(4,1fr)}.meter{grid-template-columns:66px 80px 1fr}.meter span:last-child{display:none}.top{flex-wrap:wrap}.set{flex-wrap:wrap}.alert{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<dialog id="dlg" aria-labelledby="dt"></dialog>
+<div id="toast" role="status"></div>
+<script>
+let S=null,page='home',sel=innerWidth>1000?'wifi':null,ti,swiped=0,dragging=false,shot='',timer;
+const en=()=>S&&S.lang===1,L=(z,e)=>en()?e:z,$=q=>document.querySelector(q),esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const P={wifi:'<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5v.1"/>',usb:'<path d="M12 21V4M9 7l3-4 3 4M12 17l-5-3v-3M12 14l5-3V8M5.5 9h3v2h-3zM15.5 6h3v2h-3z"/>',ssh:'<rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M6.5 9l3 3-3 3M12.5 15h5"/>',docker:'<path d="M2 12h17c2 0 3-1 3-2.5M2 12c0 5 3 8 8 8s8-3 9-8M5 12V8.5h11V12M8.7 12V8.5M12.3 12V5H8.7v3.5"/>',box:'<path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2zM3.5 7.2L12 12l8.5-4.8M12 12v9.5"/>',home:'<rect x="2" y="7" width="20" height="10" rx="1.5"/><path d="M5.5 10.5h3v3h-3zM10.5 10.5h3v3h-3zM15.5 10.5h3v3h-3z"/>',watch:'<path d="M2 12h4l3-8 5 16 3-8h5"/>',bell:'<path d="M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>',dev:'<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 6v3.5M12 14.500V18M2 12h7.5M14.500 12H22"/><circle cx="12" cy="12" r="2.5"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',plus:'<path d="M12 5v14M5 12h14"/>'};
+const I=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+const stT=s=>({ok:L('正常','Normal'),warn:L('注意','Attention'),bad:L('異常','Failed'),off:L('停止','Stopped')})[s];
+const st=(s,t)=>`<span class="state s-${s}">${t||stT(s)}</span>`;
+const cst=c=>c.on?'ok':c.err?'bad':'off';
+const na=v=>v===''||v==null?L('無法取得','Unavailable'):esc(v);
+const btn=(a,t,k='')=>`<button class="btn ${k}" data-act="${a}">${t}</button>`;
+const openE=()=>S.e.filter(x=>!x.ack);
+const head=(t,x='')=>`<div class="top"><h1>${t}</h1><span class="sp"></span>${x}</div>`;
+const seg=(k,v,o)=>`<div class="seg">${o.map(([a,t])=>`<button data-act="${k}:${a}" aria-pressed="${v==a}">${t}</button>`).join('')}</div>`;
+const row=(t,d,c)=>`<div class="set"><div>${t}<div class="sub">${d}</div></div>${c}</div>`;
+function ports(){const n=S.net,up=!!n.ip,run=S.c.filter(x=>x.on).length;
+ const f=[['wifi','wifi','Wi-Fi',up?'ok':'bad',up?`${esc(n.rssi)} dBm`:L('未連線','Offline')],['usb','usb','USB',S.usb?'ok':'off',S.usb?L('已接電腦','Connected'):L('未連接','Unplugged')],['ssh','ssh','SSH',S.ssh.on?'ok':'off',S.ssh.on?(S.ssh.peers||[]).length+L(' 個連線',' sessions'):L('已關閉','Off')],['docker','docker','Docker',S.docker.on?'ok':'bad',S.docker.on?run+L(' 執行中',' running'):L('未執行','Not running')]];
+ S.c.slice(0,4).forEach(c=>f.push(['c:'+c.n,'box',esc(c.n),cst(c),c.on?esc(c.cpu)+' CPU':stT(cst(c))]));
+ while(f.length<8)f.push(['deploy','plus',L('空的埠','Empty'),'off',L('部署容器','Deploy')]);
+ return `<div class="plate" role="group" aria-label="${L('服務面板','Service panel')}">${f.map(([id,ic,nm,s,v])=>`<button class="port s-${s}" ${id==='deploy'?'data-act="deploy"':`data-sel="${id}" aria-pressed="${sel===id}"`}><span class="cage">${I(ic)}</span><b>${nm}</b><small class="num">${v}</small></button>`).join('')}</div>`}
+const spark=(a,max)=>`<svg viewBox="0 0 200 30" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="var(--blue)" stroke-width="1.6" vector-effect="non-scaling-stroke" points="${(a||[]).map((v,i)=>`${i*200/39},${28-Math.min(v/(max||1),1)*26}`).join(' ')}"/></svg>`;
+const pages={
+ home(){const a=openE().find(e=>e.s==='bad')||openE()[0],y=S.sys,h=S.hist;return head(esc(S.name),st(openE().some(e=>e.s==='bad')?'bad':openE().length?'warn':'ok',openE().length?openE().length+L(' 件待處理',' open events'):L('一切正常','All normal')))+ports()
+ +(a?`<div class="box alert s-${a.s}"><div>${esc(L(a.z,a.e))}</div>${btn('go:events',L('查看事件','View events'))}</div>`:'')
+ +`<div class="box">${[['CPU',y.cpu+'%',h.cpu,100,y.cores+L(' 核心',' cores')],[L('記憶體','Memory'),y.mem+' GB',h.mem,y.memT,L('共 ','of ')+y.memT+' GB'],[L('儲存空間','Storage'),y.disk+' GB',h.disk,y.diskT,y.persist?L('共 ','of ')+y.diskT+' GB':L('暫存於記憶體','In memory only')],[L('溫度','Temperature'),y.temp==null?'–':y.temp+' °C',h.temp,100,'CPU']].map(([n,v,s,m,d])=>`<div class="meter num"><span>${n}</span><b>${v}</b>${spark(s,m)}<span>${d}</span></div>`).join('')}</div>`},
+ containers(){return head(L('容器','Containers'),btn('deploy',I('plus')+L('部署容器','Deploy container'),'pri'))+(S.c.length?`<div class="box wrap"><table><thead><tr>${[L('名稱','Name'),L('狀態','Status'),L('映像','Image'),'CPU',L('記憶體','Memory')].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${S.c.map(c=>`<tr data-sel="c:${esc(c.n)}" tabindex="0" class="${sel==='c:'+c.n?'on':''}"><td><b>${esc(c.n)}</b></td><td>${st(cst(c),c.on?L('執行中','Running'):'')}</td><td class="sub">${esc(c.img)}</td><td class="num">${esc(c.cpu)||'–'}</td><td class="num">${esc(c.mem)||'–'}</td></tr>`).join('')}</tbody></table></div>`:`<p class="sub">${S.docker.on?L('還沒有容器。按「部署容器」建立第一個。','No containers yet. Deploy your first one.'):L('Docker 尚未執行。','Docker is not running.')}</p>`)},
+ watch(){return head(L('監看','Watch'),btn('addwatch',I('plus')+L('新增監看','Add target'),'pri'))+`<p class="sub">${L('每 60 秒檢查一次。長條是最近 30 次的結果。','Checked every 60 seconds. Bars show the last 30 checks.')}</p>`+(S.w.length?`<div class="box wrap"><table><thead><tr>${[L('名稱','Name'),L('狀態','Status'),L('位址','Address'),L('回應','Response'),L('最近結果','Recent checks'),''].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${S.w.map((w,i)=>`<tr><td><b>${esc(w.n)}</b></td><td>${w.s?st(w.s):st('off',L('等待檢查','Pending'))}</td><td class="sub">${esc(w.t)} ${esc(w.a)}</td><td class="num">${w.ms?w.ms+' ms':'–'}</td><td><div class="bars">${(w.h||[]).map(s=>`<i class="s-${s}"></i>`).join('')}</div></td><td>${btn('watchrm:'+i,L('移除','Remove'))}</td></tr>`).join('')}</tbody></table></div>`:'')},
+ events(){return head(L('事件','Events'),`<button class="btn" data-act="ackall" ${openE().length?'':'disabled'}>${L('全部標為已處理','Mark all as handled')}</button>`)+(S.e.length?S.e.map((e,i)=>`<div class="box alert s-${e.ack?'off':e.s}"><span class="num sub">${esc(e.t)}</span><div>${esc(L(e.z,e.e))}</div>${e.ack?`<span></span>`:btn('ack:'+i,L('標為已處理','Mark as handled'))}</div>`).join(''):`<p class="sub">${L('目前沒有事件。','No events.')}</p>`)},
+ device(){const b=S.boots;return head(L('裝置','Device'))+`<div class="dev"><div><h2>${L('手機螢幕','Phone screen')}</h2><p class="sub">${L('目前畫面，每 5 秒更新。','Current screen, refreshed every 5 seconds.')}</p><img class="screen" id="shot" alt="${L('手機螢幕畫面','Phone screen')}" src="${shot}"></div><div class="box">${row(L('裝置名稱','Device name'),esc(S.name),btn('rename',L('更改','Change')))}${row(L('語言','Language'),L('手機與網頁同步','Phone and web stay in sync'),seg('lang',S.lang,[[0,'繁體中文'],[1,'English']]))}${row(L('亮度','Brightness'),S.bright+'%',`<input type="range" min="10" max="100" value="${S.bright}" id="br" aria-label="${L('亮度','Brightness')}">`)}${row(L('自動關閉螢幕','Turn off screen'),L('伺服器會繼續執行','The server keeps running'),seg('off',S.off,[[1,L('1 分','1 min')],[5,L('5 分','5 min')],[30,L('30 分','30 min')],[0,L('不關閉','Never')]]))}</div></div>
+ <h2>${L('系統','System')}</h2><div class="box">${row(L('系統版本 ','Version ')+esc(S.ver),L('目前版本由電腦更新。網頁更新尚未提供。','Update this version from a computer. Web updates are not available yet.'),'')}${row(L('剩餘開機次數','Starts left'),b==null?L('沒有次數限制或無法讀取','No limit, or unreadable'):L('用完會改開 Android。接上電腦即可補足。','At zero the phone starts Android. Connect a computer to reset.'),b==null?'':st(b<3?'warn':'ok',b+L(' 次','')))}</div>
+ <h2>${L('電源','Power')}</h2><div class="box">${row(L('重新開機','Restart'),L('容器會自動恢復','Containers resume automatically'),btn('ask:reboot',L('重新開機','Restart')))}${row(L('關機','Shut down'),L('需要按電源鍵才能再開','Press the power button to start again'),btn('ask:shutdown',L('關機','Shut down'),'bad'))}${row(L('進入 FASTBOOT','Enter FASTBOOT'),L('用於接電腦更新系統','Used to update from a computer'),btn('ask:fastboot',L('進入 FASTBOOT','Enter FASTBOOT'),'bad'))}</div>`}};
+function panel(){if(!['home','containers'].includes(page)||!sel)return '';let ic,n,s,d,x='',a='';const N=S.net,H=S.ssh,y=S.sys;
+ if(sel==='wifi'){ic='wifi';n='Wi-Fi';s=N.ip?'ok':'bad';d=[[L('網路名稱','Network'),na(N.ssid)],[L('IP 位址','IP address'),na(N.ip)],[L('閘道','Gateway'),na(N.gw)],['DNS',na(N.dns)],[L('頻率','Frequency'),N.freq?N.freq+' MHz':na('')],[L('訊號','Signal'),N.rssi?esc(N.rssi)+' dBm':na('')],[L('下載／上傳','Down / Up'),`${N.down} / ${N.up} Mbps`]];a=btn('rewifi',L('重新連線','Reconnect'))+btn('chwifi',L('更換 Wi-Fi','Change Wi-Fi'),'pri')}
+ else if(sel==='usb'){ic='usb';n='USB';s=S.usb?'ok':'off';d=[[L('用途','Purpose'),L('Wi-Fi 失效時的備援連線','Backup when Wi-Fi fails')],[L('手機位址','Phone address'),'169.254.42.1'],[L('網頁','Web'),'https://169.254.42.1']];x=`<div class="cmd">ssh root@169.254.42.1</div>`;a=btn('copy:ssh root@169.254.42.1',L('複製指令','Copy command'),'pri')}
+ else if(sel==='ssh'){ic='ssh';n='SSH';s=H.on?'ok':'off';d=[[L('連接埠','Port'),'22'],[L('登入方式','Sign-in'),L('只接受金鑰','Keys only')],[L('授權金鑰','Authorized keys'),H.keys],[L('目前連線','Sessions'),(H.peers||[]).map(esc).join('<br>')||L('無','None')],[L('主機指紋','Host fingerprint'),na(H.fp)]];x=`<div class="cmd">ssh root@${esc(N.ip||'169.254.42.1')}</div>`;a=btn('copy:ssh root@'+(N.ip||'169.254.42.1'),L('複製指令','Copy command'),'pri')+(H.on?btn('ask:sshoff',L('關閉 SSH','Turn off SSH'),'bad'):btn('sshon',L('開啟 SSH','Turn on SSH')))}
+ else if(sel==='docker'){ic='docker';n='Docker';s=S.docker.on?'ok':'bad';d=[[L('版本','Version'),na(S.docker.ver)],[L('容器','Containers'),L(`${S.c.filter(c=>c.on).length} 執行中，共 ${S.c.length}`,`${S.c.filter(c=>c.on).length} running of ${S.c.length}`)],[L('資料位置','Data location'),y.persist?L('手機內部儲存','Internal storage'):L('記憶體（重開會消失）','Memory (lost on restart)')],[L('映像佔用','Images'),na(S.docker.images.replace('Images ',''))]];a=btn('ask:docker',L('重啟 Docker','Restart Docker'))+btn('deploy',L('部署容器','Deploy container'),'pri')}
+ else{const c=S.c.find(c=>'c:'+c.n===sel);if(!c)return '';ic='box';n=esc(c.n);s=cst(c);d=[[L('映像','Image'),esc(c.img)],[L('連接埠','Ports'),esc(c.port)||L('未開放','None')],['CPU',esc(c.cpu)||'–'],[L('記憶體','Memory'),esc(c.mem)||'–']];a=c.on?btn('restart:'+n,L('重新啟動','Restart'))+btn('ask:stop:'+n,L('停止','Stop'),'bad'):btn('start:'+n,L('啟動','Start'),'pri')+btn('ask:rm:'+n,L('刪除','Delete'),'bad');a+=`<button class="btn" style="grid-column:1/-1" data-act="logs:${n}">${L('查看日誌','View logs')}</button>`}
+ return `<aside aria-label="${n}"><header>${I(ic)}<div><h2>${n}</h2>${st(s)}</div><button class="x" data-act="close" aria-label="${L('關閉','Close')}">${I('x')}</button></header><div class="pb">${x}<dl class="num">${d.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div><div class="acts">${a}</div></aside>`}
+const nav=()=>[['home','home',L('總覽','Overview')],['containers','box',L('容器','Containers')],['watch','watch',L('監看','Watch')],['events','bell',L('事件','Events')],['device','dev',L('裝置','Device')]];
+function render(top){if(!S)return;const old=$('main')?.scrollTop||0,p=panel();document.documentElement.lang=en()?'en':'zh-Hant';
+ $('#app').className='app'+(p?'':' nopanel');$('#app').innerHTML=`<nav class="rail" aria-label="${L('主選單','Main menu')}">${nav().map(([k,i,t])=>`<button data-act="go:${k}" ${page===k?'aria-current="page"':''}>${I(i)}${t}${k==='events'&&openE().length?`<span class="dot">${openE().length}</span>`:''}</button>`).join('')}</nav><main>${pages[page]()}</main>${p}`;$('main').scrollTop=top?0:old}
+function toast(t){const e=$('#toast');e.textContent=t;e.className='on';clearTimeout(ti);ti=setTimeout(()=>e.className='',4000)}
+function dlg(t,b){$('#dlg').innerHTML=`<div class="col"><h2 id="dt">${t}</h2>${b}</div>`;if(!$('#dlg').open)$('#dlg').showModal()}
+const cancel=()=>`<button type="button" class="btn" data-act="cancel">${L('取消','Cancel')}</button>`;
+async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const j=await r.json().catch(()=>({}));if(r.status===401){pairing();throw new Error('pair')}if(!r.ok)throw new Error(j.error||r.status);return j}
+function pairing(){S=null;clearTimeout(timer);if($('#dlg').open&&$('#dlg form[data-f=pair]'))return;$('#app').innerHTML='';dlg('配對這台瀏覽器 / Pair this browser',`<form data-f="pair"><p>在手機螢幕點「連線管理」，再點「顯示配對碼」。<br>On the phone, open Connect, then Show pairing code.</p><label>6 位數配對碼 / Code<input name="code" inputmode="numeric" pattern="\\d{6}" maxlength="6" required autocomplete="one-time-code"></label><p id="err" class="state s-bad" hidden></p><div class="end"><button class="btn pri">配對 / Pair</button></div></form>`)}
+async function poll(){clearTimeout(timer);try{S=await api('/api/state');if(!dragging&&!$('#dlg').open)render();if(page==='device'&&Date.now()%2<2)refreshShot()}catch(e){if(e.message==='pair')return;toast('連不上裝置 / Cannot reach the device')}timer=setTimeout(poll,4000)}
+let shotBusy=false;async function refreshShot(){if(shotBusy)return;shotBusy=true;try{const r=await fetch('/api/screen');if(r.ok){const u=URL.createObjectURL(await r.blob());const old=shot;shot=u;const i=$('#shot');if(i)i.src=u;if(old)setTimeout(()=>URL.revokeObjectURL(old),1000)}}catch{}shotBusy=false}
+async function send(body,msg){try{await api('/api/act',body);if(msg)toast(msg);await poll()}catch(e){if(e.message!=='pair')toast(e.message)}}
+function ask(k,n){const q={reboot:[L('要重新開機嗎？','Restart the server?'),L('所有容器會中斷，開機後自動恢復。','All containers stop, then resume after startup.'),L('重新開機','Restart')],shutdown:[L('要關機嗎？','Shut down the server?'),L('所有服務都會停止，要按電源鍵才能再開。','All services stop until you press the power button.'),L('關機','Shut down')],fastboot:[L('要進入 FASTBOOT 嗎？','Enter FASTBOOT?'),L('所有服務會停止，要接電腦才能繼續。','All services stop. A computer is needed to continue.'),L('進入 FASTBOOT','Enter FASTBOOT')],sshoff:[L('要關閉 SSH 嗎？','Turn off SSH?'),L('目前的連線會中斷。你仍可在這裡重新開啟。','Current sessions end. You can turn it on again here.'),L('關閉 SSH','Turn off SSH')],docker:[L('要重啟 Docker 嗎？','Restart Docker?'),L('執行中的容器會短暫中斷。','Running containers are briefly interrupted.'),L('重啟 Docker','Restart Docker')],stop:[L(`要停止 ${n} 嗎？`,`Stop ${n}?`),L('使用這個容器的服務會中斷。','Services that use this container are interrupted.'),L('停止','Stop')],rm:[L(`要刪除 ${n} 嗎？`,`Delete ${n}?`),L('容器會移除，volume 裡的資料會保留。','The container is removed. Volume data is kept.'),L('刪除','Delete')]}[k];
+ dlg(esc(q[0]),`<p>${q[1]}</p><div class="end">${cancel()}<button class="btn pri bad" data-act="do:${k}${n?':'+esc(n):''}">${q[2]}</button></div>`)}
+async function act(v){const [k,...r]=v.split(':'),a=r.join(':');
+ if(k==='go'){page=a;if(innerWidth<=1000||(a==='containers'&&!sel?.startsWith('c:')))sel=null;render(1);if(a==='device')refreshShot();return}
+ if(k==='close'){sel=null;return render()}
+ if(k==='cancel'){$('#dlg').close();return render()}
+ if(k==='ask')return ask(r[0],r[1]);
+ if(k==='copy'){try{await navigator.clipboard.writeText(a);toast(L('已複製','Copied'))}catch{toast(L('無法複製，請長按指令選取','Could not copy. Select the command instead'))}return}
+ if(k==='do'){$('#dlg').close();if(r[0]==='rm')sel=null;return send({a:r[0],n:r[1]||''},L('已送出','Done'))}
+ if(k==='logs'){try{const j=await api('/api/act',{a:'logs',n:a});dlg(L('日誌：','Logs: ')+esc(a),`<pre tabindex="0">${esc(j.log)||L('沒有日誌','No log output')}</pre><div class="end"><button class="btn" data-act="cancel">${L('關閉','Close')}</button></div>`)}catch(e){toast(e.message)}return}
+ if(k==='chwifi')return dlg(L('更換 Wi-Fi','Change Wi-Fi'),`<form data-f="chwifi"><p>${L('連不上新網路時，會自動改回目前的 Wi-Fi。換網路後手機 IP 可能改變，請看手機螢幕。','If the new network fails, the current one is restored. The IP may change; check the phone screen.')}</p><label>${L('網路名稱','Network name')}<input name="n" required maxlength="32"></label><label>${L('密碼','Password')}<input name="p" type="password" required minlength="8" maxlength="63" autocomplete="off"></label><div class="end">${cancel()}<button class="btn pri">${L('連線','Connect')}</button></div></form>`);
+ if(k==='deploy')return dlg(L('部署容器','Deploy container'),`<form data-f="deploy"><div class="row"><label>${L('名稱','Name')}<input name="n" required pattern="[a-zA-Z0-9][a-zA-Z0-9_.\\-]*" maxlength="40" placeholder="web"></label><label>${L('映像','Image')}<input name="i" required placeholder="nginx:alpine"></label></div><div class="row"><label>${L('連接埠（主機:容器）','Port (host:container)')}<input name="p" pattern="\\d{1,5}:\\d{1,5}" placeholder="8080:80"></label><label>${L('記憶體上限','Memory limit')}<select name="m"><option value="256m">256 MB</option><option value="512m" selected>512 MB</option><option value="1g">1 GB</option></select></label></div><p class="sub">${L('重開機後會自動啟動。第一次下載映像需要一點時間，完成後會出現在事件中。','Starts automatically after a restart. The first download takes a while and is reported in Events.')}</p><div class="end">${cancel()}<button class="btn pri">${L('部署','Deploy')}</button></div></form>`);
+ if(k==='addwatch')return dlg(L('新增監看','Add target'),`<form data-f="watchadd"><div class="row"><label>${L('名稱','Name')}<input name="n" required maxlength="24"></label><label>${L('檢查方式','Check')}<select name="t"><option>Ping</option><option>HTTP</option><option>TCP</option></select></label></div><label>${L('位址（TCP 用 主機:連接埠）','Address (TCP: host:port)')}<input name="addr" required maxlength="80" placeholder="192.168.1.1"></label><div class="end">${cancel()}<button class="btn pri">${L('新增','Add')}</button></div></form>`);
+ if(k==='rename')return dlg(L('更改裝置名稱','Change device name'),`<form data-f="rename"><label>${L('裝置名稱','Device name')}<input name="n" required maxlength="24" value="${esc(S.name)}"></label><div class="end">${cancel()}<button class="btn pri">${L('儲存','Save')}</button></div></form>`);
+ return send({a:k,n:a})}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act],[data-sel]');if(!b||b.disabled||Date.now()-swiped<60)return;if(b.dataset.act)act(b.dataset.act);else{sel=b.dataset.sel;render()}});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('tr[data-sel]')){sel=e.target.dataset.sel;render()}});
+document.addEventListener('input',e=>{if(e.target.id==='br'){dragging=true;e.target.closest('.set').querySelector('.sub').textContent=e.target.value+'%'}});
+document.addEventListener('change',e=>{if(e.target.id==='br'){dragging=false;send({a:'bright',n:e.target.value})}});
+document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f)),k=f.dataset.f;
+ if(k==='pair'){try{await api('/api/pair',d);$('#dlg').close();poll()}catch(x){const p=$('#err');if(p){p.hidden=false;p.textContent=x.message==='pair'?'':x.message}}return}
+ $('#dlg').close();send({a:k,...d},k==='deploy'?L('開始部署','Deploying'):k==='chwifi'?L('切換中，約 30 秒','Switching, about 30 seconds'):L('已儲存','Saved'))});
+$('#dlg').addEventListener('cancel',e=>{if(!S)e.preventDefault()});
+let x0,y0,no;document.addEventListener('pointerdown',e=>{x0=e.clientX;y0=e.clientY;no=!e.target.closest('main')||e.target.closest('input,.wrap')});
+document.addEventListener('pointerup',e=>{const dx=e.clientX-x0,dy=e.clientY-y0;if(!S||no||Math.abs(dx)<70||Math.abs(dx)<1.5*Math.abs(dy))return;const k=nav().map(n=>n[0]),i=k.indexOf(page)+(dx<0?1:-1);if(k[i]){swiped=Date.now();act('go:'+k[i])}});
+poll();
+</script>
+</body>
+</html>

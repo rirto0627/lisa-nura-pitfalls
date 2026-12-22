@@ -4,5 +4,6 @@
 
 - [2026-12-21：把手機變成能跑 Docker 的 Linux 節點——一路踩過的坑](posts/2026-12-21-lisa-nura-pitfalls.md)
 - [2026-12-23：從「插著電腦才能開」到獨立開機的小伺服器](posts/2026-12-23-standalone-server.md)
+- [原始碼：系統與介面](src/README.md)
 
 > 第一篇全程只用 `fastboot boot`，不刷寫手機內部分區。第二篇為了獨立開機，改寫了內部分區，有變磚與資料遺失風險。
