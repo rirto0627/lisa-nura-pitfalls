@@ -192,8 +192,6 @@ wifi_connect() {
         rm -f "$edge/scan.list"
         txt=$(printf "$(printf '%s' "$want" | sed 's/../\\x&/g')")
         printf 'wifi_target_name_len=%s\n' "${#txt}"
-        printf 'wifi_scan_similar_names:\n'
-        awk '/^BSS /{f="";sg=""} /freq:/{f=$2} /signal:/{sg=$2} /SSID:/{n=tolower($0); if (n ~ /rx|bear/) print "  freq="f" signal="sg}' "$edge/scan.private"
         printf 'wifi_scan_hidden_ssid_count=%s\n' "$(grep -c '^[[:space:]]*SSID:[[:space:]]*$' "$edge/scan.private")"
         "$bb" timeout 25 /usr/sbin/iw dev "$iface" scan ssid "$txt" >"$edge/scan.directed" 2>&1
         printf 'wifi_directed_scan_rc=%s found=%s\n' "$?" "$(grep -c "SSID: $txt\$" "$edge/scan.directed")"
