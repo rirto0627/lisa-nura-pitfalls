@@ -1,7 +1,8 @@
 # lisa-nura-pitfalls
 
-在 Xiaomi 11 Lite 5G NE（`lisa`）上，以 `fastboot boot` 暫時開機方式，從 microSD 跑原生 Linux（postmarketOS/Alpine, ARM64）的開發踩坑紀錄。
+在 Xiaomi 11 Lite 5G NE（`lisa`）上，從 microSD 跑原生 Linux（postmarketOS/Alpine, ARM64）的開發踩坑紀錄。
 
 - [2026-12-21：把手機變成能跑 Docker 的 Linux 節點——一路踩過的坑](posts/2026-12-21-lisa-nura-pitfalls.md)
+- [2026-12-23：從「插著電腦才能開」到獨立開機的小伺服器](posts/2026-12-23-standalone-server.md)
 
-> 原則：全程不刷寫手機內部分區、不永久安裝 Magisk，只用 `fastboot boot` 在 RAM 裡開機。
+> 第一篇全程只用 `fastboot boot`，不刷寫手機內部分區。第二篇為了獨立開機，改寫了內部分區，有變磚與資料遺失風險。
