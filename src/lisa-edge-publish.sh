@@ -50,14 +50,6 @@ lun="$gadget/functions/mass_storage.proof/lun.0"
 echo 1 >"$lun/ro"
 echo 1 >"$lun/removable"
 echo "$proof" >"$lun/file"
-input=/usr/share/lisa-oci/wifi-input.img
-if [ -f "$input" ] && [ ! -e /usr/share/lisa-oci/wifi-private.conf ]; then
-    "$bb" mkdir -p "$gadget/functions/mass_storage.proof/lun.1"
-    input_lun="$gadget/functions/mass_storage.proof/lun.1"
-    echo 0 >"$input_lun/ro"
-    echo 1 >"$input_lun/removable"
-    echo "$input" >"$input_lun/file"
-fi
 "$bb" ln -s "$gadget/functions/mass_storage.proof" "$gadget/configs/c.1/mass_storage.proof"
 action=bind-udc
 for retry in 1 2 3 4 5 6; do

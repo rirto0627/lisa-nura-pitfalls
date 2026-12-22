@@ -47,7 +47,6 @@ done
 if [ -n "$touch" ]; then
     printf 'touch_device=goodix_ts %s\n' "$touch"
     printf '%s\n' 'SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="goodix_ts", ENV{ID_INPUT}="1", ENV{ID_INPUT_TOUCHSCREEN}="1", TAG+="seat"' >/run/udev/rules.d/90-lisa-touch.rules
-    /usr/bin/evtest "$touch" </dev/null >"$run/evtest.log" 2>&1 &
 else
     echo touch_stage=no_goodix_input_node
     dmesg | grep -Ei 'GTP-|goodix_core|gt9897' | tail -13

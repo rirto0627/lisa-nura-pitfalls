@@ -13,18 +13,12 @@ for attempt in $(seq 1 600); do
     grep -q '^wifi_probe_complete=1' "$log" && state=$((state+2))
     grep -q '^wifi_association_complete=1' "$log" && state=$((state+16))
     grep -q '^docker_probe_complete=1' "$log" && state=$((state+32))
-    if grep -qE '^dashboard_touch=(enter|page|exit)' "$edge/dashboard.out" 2>/dev/null &&
-       grep -qE 'wl_touch[@#][0-9]+\.down\(' "$edge/wayland.log" 2>/dev/null; then state=$((state+4)); fi
-    if grep -q '^dashboard_touch=swipe' "$edge/dashboard.out" 2>/dev/null &&
-       grep -qE 'wl_touch[@#][0-9]+\.motion\(' "$edge/wayland.log" 2>/dev/null; then state=$((state+8)); fi
     if [ "$state" -ne "$last" ]; then
         {
             "$bb" head -c 6000 "$log"
             grep -E '^(docker_|container_|oci_|wifi_|wifi_kernel:|dashboard_stage=|touch_device=|settings_)' "$log" | tail -85
             printf '\n'
             grep -E '^dashboard_(touch=|scroll_range=|setting=)' "$edge/dashboard.out" | tail -16
-            grep -E 'wl_touch[@#][0-9]+\.(down|motion|up)\(' "$edge/wayland.log" | head -12
-            grep -E 'wl_touch[@#][0-9]+\.motion\(' "$edge/wayland.log" | tail -4
         } >"$edge/snapshot"
         sleep 2
         echo '' >"$gadget/UDC" || exit 1

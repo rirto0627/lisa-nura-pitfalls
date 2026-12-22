@@ -1,7 +1,7 @@
 #!/usr/sbin/python3
 """lisa device agent: real status, actions, pairing login and HTTPS for the web console and the panel.
 Stdlib only. Runs as root. Settings live in /boot/lisa-settings (microSD), runtime files in /run/lisa/edge."""
-import hashlib, json, os, re, secrets, signal, socket, ssl, struct, subprocess, sys, threading, time, urllib.request
+import glob, hashlib, json, os, re, secrets, signal, socket, ssl, struct, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "1.0.0"
@@ -15,7 +15,9 @@ os.environ.update(DOCKER_HOST=DOCKER_HOST, PATH="/usr/sbin:/usr/bin:/sbin:/bin:"
 lock = threading.RLock()
 state = {}
 tokens, events, targets = [], [], []
-pair = {"code": "", "until": 0, "fail": 0, "block": 0}
+pair = {"code": "", "until": 0, "fail": 0}
+sources = {}  # client address -> [failed attempts, blocked until]
+stopping = False
 boot_time = time.monotonic()
 
 
@@ -46,6 +48,13 @@ def write(path, text, mode=0o644):
     os.replace(tmp, path)
 
 
+def num(text, default):
+    try:
+        return int(text)
+    except ValueError:
+        return default
+
+
 def load(name, default):
     try:
         return json.loads(read(f"{CONF}/{name}.json") or "null") or default
@@ -61,7 +70,10 @@ def event(level, zh, en):
     with lock:
         events.insert(0, {"s": level, "z": zh, "e": en, "t": time.strftime("%m-%d %H:%M") if time.time() > 1_700_000_000 else "--", "ack": int(level == "ok")})
         del events[60:]
-        save("events", events)
+        try:
+            save("events", events)
+        except OSError as e:  # microSD full or read-only: keep the event in memory
+            print("events", e, file=sys.stderr, flush=True)
 
 
 def setting(name, default):
@@ -126,9 +138,8 @@ def system():
     where = "/var/lib/lisa-data" if os.path.ismount("/var/lib/lisa-data") else "/"
     v = os.statvfs(where)
     temps = []
-    for i in range(80):
-        base = f"/sys/class/thermal/thermal_zone{i}"
-        if re.search("cpu", read(base + "/type"), re.I):
+    for base in glob.glob("/sys/class/thermal/thermal_zone*"):
+        if re.search("cpu|charger_therm", read(base + "/type"), re.I):
             t = read(base + "/temp", "0")
             if t.lstrip("-").isdigit() and 1000 <= int(t) <= 150000:
                 temps.append(int(t) / 1000)
@@ -176,8 +187,15 @@ containers, docker_meta = [], {"on": False, "ver": "", "images": ""}
 
 
 def docker_loop():
-    failed = set()
+    failed, running = set(), []
     while True:
+        pid = read(f"{EDGE}/docker.pid")
+        if pid.isdigit() and not stopping and not os.path.exists(f"/proc/{pid}"):
+            event("bad", "Docker 已停止，正在重新啟動", "Docker stopped; restarting it")
+            start_docker()
+            # dockerd marks containers that died with it as stopped by hand, so their restart policy is ignored
+            if running:
+                sh("docker", "start", *running, timeout=60)
         rc, ver = sh("docker", "version", "--format", "{{.Server.Version}}")
         docker_meta["on"], docker_meta["ver"] = rc == 0, ver if rc == 0 else ""
         out = []
@@ -201,7 +219,13 @@ def docker_loop():
                 failed.add(n) if bad else failed.discard(n)
             docker_meta["images"] = " ".join(sh("docker", "system", "df", "--format", "{{.Type}} {{.Size}}", timeout=30)[1].splitlines()[:1])
         containers[:] = out
+        if rc == 0:
+            running = [c["n"] for c in out if c["on"]]
         time.sleep(4)
+
+
+def start_docker():
+    subprocess.run(["/run/lisa/docker-probe"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, start_new_session=True)
 
 
 def check(t):
@@ -246,6 +270,7 @@ def fingerprint():
 
 def status_loop():
     was_up, fp = None, ""
+    hot = full = volatile = False
     while True:
         try:
             net, ssh, sysinfo, boots = network(), ssh_info(), system(), boots_left()
@@ -253,6 +278,24 @@ def status_loop():
             if was_up is not None and up != was_up:
                 event("ok", "Wi-Fi 已重新連線", "Wi-Fi reconnected") if up else event("bad", "Wi-Fi 已中斷", "Wi-Fi disconnected")
             was_up = up
+            # warnings only; thresholds with hysteresis so a reading on the edge does not flood the log
+            t, used = sysinfo["temp"] or 0, sysinfo["disk"] / (sysinfo["diskT"] or 1)
+            if not hot and t >= 70:
+                hot = True
+                event("bad", f"機身溫度過高 {t}°C", f"Device temperature is high: {t}°C")
+            elif hot and t < 65:
+                hot = False
+            if not full and used > 0.85:
+                event("bad", "儲存空間使用超過 85%", "Storage is more than 85% full")
+            full = used > 0.85
+            if not volatile and not sysinfo["persist"] and time.monotonic() - boot_time > 120:
+                volatile = True
+                event("bad", "資料分區未掛載：目前使用記憶體，重開機會遺失", "Data partition not mounted: running from RAM, data is lost on reboot")
+            restarted = read(f"{EDGE}/restarts")
+            if restarted:
+                os.unlink(f"{EDGE}/restarts")
+                for name in sorted(set(restarted.split())):
+                    event("bad", f"{name} 服務中斷，已自動重啟", f"The {name} service stopped and was restarted")
             # never leave the USB backup path down
             if "inet addr" not in sh(BB, "ifconfig", "usb0")[1]:
                 sh(BB, "ifconfig", "usb0", "169.254.42.1", "netmask", "255.255.0.0", "up")
@@ -307,7 +350,7 @@ def new_code():
 def backlight(on):
     base = "/sys/class/backlight/panel0-backlight"
     mx = int(read(base + "/max_brightness", "0") or 0)
-    pct = max(10, min(100, int(read(f"{UI}/brightness") or setting("brightness", "60"))))
+    pct = max(10, min(100, num(read(f"{UI}/brightness") or setting("brightness", "60"), 60)))
     try:
         with open(base + "/brightness", "w") as f:
             f.write(str(mx * pct // 100 if on else 0))
@@ -334,7 +377,7 @@ def panel_loop():
             awake_at = max(awake_at, os.stat(f"{UI}/touch").st_mtime)
         except OSError:
             pass
-        minutes = int(setting("off", "5"))
+        minutes = num(setting("off", "5"), 5)
         want = minutes == 0 or time.time() - awake_at < minutes * 60
         if time.time() < 1_700_000_000 or boot_time + 120 > time.monotonic():
             want = True  # clock not set yet: do not blank on a time jump
@@ -352,6 +395,8 @@ def power(what):
           f"Power action: {what}")
 
     def run():
+        global stopping
+        stopping = True
         time.sleep(1)
         # TERM lets dockerd stop containers cleanly; restart policy brings them back after boot.
         pid = read(f"{EDGE}/docker.pid")
@@ -365,7 +410,9 @@ def power(what):
                     break
                 time.sleep(0.5)
         os.sync()
-        sh(BB, "umount", "/var/lib/lisa-data")
+        sh(BB, "umount", "/var/lib/lisa-data/docker")
+        if sh(BB, "umount", "/var/lib/lisa-data")[0] != 0:
+            sh(BB, "mount", "-o", "remount,ro", "/var/lib/lisa-data")
         os.sync()
         if what == "fastboot":
             subprocess.Popen(["/run/lisa/return"])
@@ -434,6 +481,7 @@ def deploy(name, image, port, memory):
     need(not port or re.fullmatch(r"\d{1,5}:\d{1,5}", port), "連接埠格式為 主機:容器")
     need(memory in ("256m", "512m", "1g"))
     need(all(c["n"] != name for c in containers), "這個名稱已被使用")
+    need(os.path.ismount("/var/lib/lisa-data"), "資料分區未掛載，暫停部署")
     args = ["docker", "run", "-d", "--name", name, "--restart", "unless-stopped", "--memory", memory]
     if port:
         args += ["-p", port]
@@ -449,7 +497,7 @@ def deploy(name, image, port, memory):
     threading.Thread(target=run, daemon=True).start()
 
 
-def act(d):
+def act(d, keep_token=""):
     a, n = d.get("a"), str(d.get("n", ""))
     if a in ("start", "stop", "restart", "rm", "logs"):
         need(NAME.fullmatch(n))
@@ -462,20 +510,30 @@ def act(d):
     elif a == "deploy":
         deploy(n, str(d.get("i", "")), str(d.get("p", "")), str(d.get("m", "512m")))
     elif a == "docker":
-        pid = read(f"{EDGE}/docker.pid")
-        if pid.isdigit():
-            os.kill(int(pid), signal.SIGTERM)
-            for _ in range(40):
-                if not os.path.exists(f"/proc/{pid}"):
-                    break
-                time.sleep(0.5)
-        subprocess.Popen(["/run/lisa/docker-probe"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        global stopping
+        stopping = True
+        try:
+            pid = read(f"{EDGE}/docker.pid")
+            if pid.isdigit() and os.path.exists(f"/proc/{pid}"):
+                os.kill(int(pid), signal.SIGTERM)
+                for _ in range(60):
+                    if not os.path.exists(f"/proc/{pid}"):
+                        break
+                    time.sleep(0.5)
+                need(not os.path.exists(f"/proc/{pid}"), "Docker 尚未停止，請稍後再試")
+            start_docker()
+        finally:
+            stopping = False
     elif a == "sshoff":
         write(f"{CONF}/ssh_off", "1")
         sh(BB, "killall", "dropbear")
     elif a == "sshon":
-        write(f"{CONF}/ssh_off", "0")
-        start_ssh()
+        write(f"{CONF}/ssh_off", "0")  # the keeper in the launch script starts it within seconds
+    elif a == "revoke":
+        with lock:
+            tokens[:] = [t for t in tokens if t == keep_token]
+            save("tokens", tokens)
+        event("ok", "已登出其他瀏覽器", "Other browsers were signed out")
     elif a == "rewifi":
         wpa("reassociate")
         threading.Thread(target=renew_dhcp, daemon=True).start()
@@ -517,16 +575,10 @@ def act(d):
     return {}
 
 
-def start_ssh():
-    if sh(BB, "pidof", "dropbear")[0] != 0:
-        subprocess.Popen(["/usr/sbin/dropbear", "-r", "/etc/dropbear/dropbear_ed25519_host_key", "-s", "-g", "-p", "22"],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-
-
 def snapshot():
     with lock:
-        return {"name": setting("name", "Lisa Server"), "ver": VERSION, "lang": int(read(f"{UI}/lang") or setting("lang", "0")),
-                "bright": int(read(f"{UI}/brightness") or setting("brightness", "60")), "off": int(setting("off", "5")),
+        return {"name": setting("name", "Lisa Server"), "ver": VERSION, "lang": num(read(f"{UI}/lang") or setting("lang", "0"), 0),
+                "bright": num(read(f"{UI}/brightness") or setting("brightness", "60"), 60), "off": num(setting("off", "5"), 5),
                 "boots": state.get("boots"), "net": state.get("net", {}), "usb": state.get("usb", False),
                 "ssh": state.get("ssh", {}), "sys": state.get("sys", {}), "hist": hist, "docker": docker_meta,
                 "c": containers, "w": targets, "e": events}
@@ -570,9 +622,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def authed(self):
+    def token(self):
         m = re.search(r"(?:^|;\s*)lisa=([A-Za-z0-9_-]+)", self.headers.get("Cookie", ""))
-        return bool(m) and digest(m[1]) in tokens
+        return digest(m[1]) if m else ""
+
+    def authed(self):
+        return self.token() in tokens
 
     def do_GET(self):
         path = self.path.split("?")[0]
@@ -597,12 +652,16 @@ class Handler(BaseHTTPRequestHandler):
             need(isinstance(d, dict))
             if self.path == "/api/pair":
                 with lock:
-                    if time.time() < pair["block"]:
+                    src = sources.setdefault(self.client_address[0], [0, 0])
+                    if time.time() < src[1]:
                         return self.reply(429, {"error": "嘗試次數太多，請 60 秒後再試"})
                     if not pair["code"] or time.time() > pair["until"] or not secrets.compare_digest(str(d.get("code", "")), pair["code"]):
+                        src[0] += 1
                         pair["fail"] += 1
-                        if pair["fail"] >= 5:
-                            pair.update(fail=0, code="", block=time.time() + 60)
+                        if src[0] >= 5:
+                            src[:] = [0, time.time() + 60]
+                        if pair["fail"] >= 20:  # guessing from many addresses: drop the code
+                            pair.update(fail=0, code="")
                         return self.reply(403, {"error": "配對碼不正確或已過期"})
                     token = secrets.token_urlsafe(32)
                     tokens.append(digest(token))
@@ -614,9 +673,26 @@ class Handler(BaseHTTPRequestHandler):
             if not self.authed():
                 return self.reply(401, {"error": "pair"})
             need(self.path == "/api/act")
-            self.reply(200, act(d))
+            self.reply(200, act(d, self.token()))
         except (ValueError, OSError, subprocess.TimeoutExpired) as e:
             self.reply(400, {"error": str(e)[:200]})
+
+
+class Redirect(BaseHTTPRequestHandler):
+    """Port 80 only sends browsers to HTTPS."""
+    server_version, sys_version, timeout = "lisa", "", 10
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        host = self.headers.get("Host", "")
+        if not re.fullmatch(r"[A-Za-z0-9.-]{1,100}(:80)?", host):
+            return self.send_error(400)
+        self.send_response(301)
+        self.send_header("Location", "https://" + host.removesuffix(":80") + "/")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
 
 class Server(ThreadingHTTPServer):
@@ -637,6 +713,9 @@ class Server(ThreadingHTTPServer):
 
 def certificate():
     crt, key = f"{CONF}/web.crt", f"{CONF}/web.key"
+    # a certificate signed before the clock was set is already expired: sign a new one
+    if os.path.exists(crt) and time.time() > 1_700_000_000 and sh("/usr/bin/openssl", "x509", "-in", crt, "-noout", "-checkend", "0")[0] != 0:
+        os.unlink(crt)
     if not (os.path.exists(crt) and os.path.exists(key)):
         for _ in range(180):  # the phone boots in 1970; wait for NTP so the certificate is not born expired
             if time.time() > 1_700_000_000:
@@ -653,6 +732,16 @@ def certificate():
     return ctx
 
 
+def forever(loop):
+    """A background loop must never die silently."""
+    while True:
+        try:
+            loop()
+        except Exception as e:
+            print(loop.__name__, repr(e), file=sys.stderr, flush=True)
+            time.sleep(5)
+
+
 def main():
     os.makedirs(CONF, exist_ok=True)
     tokens[:] = load("tokens", [])
@@ -661,7 +750,11 @@ def main():
     if setting("ssh_off", "0") == "1":
         sh(BB, "killall", "dropbear")
     for loop in (status_loop, docker_loop, watch_loop, panel_loop):
-        threading.Thread(target=loop, daemon=True).start()
+        threading.Thread(target=forever, args=(loop,), daemon=True).start()
+    try:
+        threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", 80), Redirect).serve_forever, daemon=True).start()
+    except OSError as e:
+        print("port 80", e, file=sys.stderr, flush=True)
     Server(certificate()).serve_forever()
 
 

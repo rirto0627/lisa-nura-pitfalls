@@ -68,7 +68,7 @@ mkdir -p /sys/fs/cgroup/lisa-docker
 for c in cpu cpuset io memory pids; do echo "+$c" >/sys/fs/cgroup/cgroup.subtree_control 2>/dev/null; done
 rm -f "$edge/docker.pid"
 /bin/sh -c 'echo $$ >/sys/fs/cgroup/lisa-docker/cgroup.procs; exec dockerd --host "$0" --data-root "$2" --exec-root "$1/docker-exec" --pidfile "$1/docker.pid" --storage-driver "$3" --log-level warn --log-opt max-size=5m --log-opt max-file=2' \
-    "$DOCKER_HOST" "$edge" "$root" "$driver" </dev/null >"$edge/dockerd.private" 2>&1 &
+    "$DOCKER_HOST" "$edge" "$root" "$driver" </dev/null >>"$edge/dockerd.private" 2>&1 &
 for attempt in $(seq 1 60); do
     docker info >/dev/null 2>&1 && { echo docker_daemon=pass; exit 0; }
     sleep 1

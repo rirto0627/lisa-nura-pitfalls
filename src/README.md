@@ -19,6 +19,7 @@
 | `lisa-oci-probes.sh` | Wi-Fi、DHCP |
 | `lisa-docker-probe.sh` | cgroup、資料分區、dockerd |
 | `lisa-edge-publish.sh`、`lisa-oci-refresh.sh` | USB 網卡與隨身碟、觸控修正 |
+| `lisa-mark-successful.sh` | 刷寫 `boot_a` 後補回開機成功標記（直接改 GPT，有風險） |
 | `lisa-display-oci.sh`、`lisa-desktop-oci.sh`、`lisa-unique-plane-formats.*` | 螢幕與 Weston |
 
 ## 建置與除錯

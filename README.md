@@ -4,6 +4,7 @@
 
 - [2026-12-21：把手機變成能跑 Docker 的 Linux 節點——一路踩過的坑](posts/2026-12-21-lisa-nura-pitfalls.md)
 - [2026-12-23：從「插著電腦才能開」到獨立開機的小伺服器](posts/2026-12-23-standalone-server.md)
+- [2026-12-23：讓手機伺服器撐得住——服務自動恢復與遠端存取](posts/2026-12-23-keeping-it-alive.md)
 - [原始碼：系統與介面](src/README.md)
 - [附：開發環境的 Claude Code 提示稽核](audit/prompt-audit.md)
 
