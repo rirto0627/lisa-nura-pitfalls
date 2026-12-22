@@ -7,3 +7,7 @@
 - [原始碼：系統與介面](src/README.md)
 
 > 第一篇全程只用 `fastboot boot`，不刷寫手機內部分區。第二篇為了獨立開機，改寫了內部分區，有變磚與資料遺失風險。
+
+## 授權
+
+本 repo 自行撰寫的程式與文章採用 [MIT 授權](LICENSE)。`src/lisa-limits-kernel.config` 衍生自 Linux 核心的建置設定，建置時用到的核心、韌體與第三方工具各依其原本授權。
