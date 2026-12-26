@@ -72,7 +72,37 @@ echo "settings_backlight=${bl:-none} max=$(cat "$bl/max_brightness" 2>/dev/null)
         sleep 1
     done
 ) &
-( while :; do /usr/sbin/python3 /usr/share/lisa-oci/agent.py >>"$edge/agent.log" 2>&1; echo agent_restarted >>"$edge/agent.log"; sleep 5; done ) </dev/null >/dev/null 2>&1 &
+# The agent and web page can be replaced without flashing: /boot/lisa-app (see lisa-push-app.sh) is used
+# while its "base" names the built-in agent. 3 failures in a row (dead within 60 s, or hung) reject it.
+run_agent() {
+    fails=0
+    while :; do
+        [ ! -e "$edge/agent.reload" ] || { rm -f "$edge/agent.reload"; fails=0; }
+        app=/usr/share/lisa-oci
+        [ "$fails" -lt 3 ] && [ -f /boot/lisa-app/agent.py ] && [ "$(cat /boot/lisa-app/base 2>/dev/null)" = "$(sha256sum /usr/share/lisa-oci/agent.py | cut -d' ' -f1)" ] && app=/boot/lisa-app
+        rm -f "$edge/agent.hung"
+        : >"$edge/agent.beat"   # a fresh process gets one full watchdog period
+        read -r start _ </proc/uptime
+        /usr/sbin/python3 "$app/agent.py" >>"$edge/agent.log" 2>&1 &
+        echo $! >"$edge/agent.pid"
+        wait $!
+        rm -f "$edge/agent.pid"
+        [ -e "$edge/agent.reload" ] || echo agent >>"$edge/restarts"   # killed, hung or crashed
+        read -r end _ </proc/uptime
+        if [ "$app" = /boot/lisa-app ] && [ ! -e "$edge/agent.reload" ]; then
+            if [ -e "$edge/agent.hung" ] || [ $((${end%.*} - ${start%.*})) -lt 60 ]; then fails=$((fails + 1)); else fails=0; fi
+            if [ "$fails" -ge 3 ]; then
+                echo agent_overlay_rejected >>"$edge/agent.log"
+                rm -rf /boot/lisa-app.bad
+                mv /boot/lisa-app /boot/lisa-app.bad && fails=0
+                sync
+            fi
+        fi
+        echo agent_restarted >>"$edge/agent.log"
+        sleep 5
+    done
+}
+run_agent </dev/null >/dev/null 2>&1 &
 # idle cores should clock down: the phone runs plugged in around the clock
 for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do echo schedutil >"$g" 2>/dev/null; done
 echo "settings_governor=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null)" >>"$report"
@@ -84,10 +114,81 @@ start_dashboard() {
     echo $! >"$edge/dashboard.pid"
 }
 alive() { p=$(cat "$edge/$1.pid" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+# Logs live in RAM; copy what is new to the data partition so they survive a reboot or a crash.
+# Lines naming a network (SSID/BSSID) are dropped. The last 10 boots are kept.
+logs=/var/lib/lisa-data/log
+boot_log=
+persist() {
+    [ ! -e "$edge/stopping" ] || return 0   # power() is about to unmount the partition
+    grep -q ' /var/lib/lisa-data ' /proc/mounts || return 0
+    if [ -z "$boot_log" ]; then
+        seq=$(ls "$logs" 2>/dev/null | sed -n 's/^boot-0*\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)
+        boot_log=$logs/$(printf 'boot-%05d' $((${seq:-0} + 1)))
+        mkdir -p "$boot_log"
+        ls -d "$logs"/boot-* | sort -r | tail -n +11 | while read -r old; do rm -rf "$old"; done
+    fi
+    for f in "$edge/kernel.log" "$edge/agent.log" "$edge/dockerd.private" "$edge/dropbear.log" "$report"; do
+        [ -f "$f" ] || continue
+        name=${f##*/}
+        last=$(cat "$edge/off.$name" 2>/dev/null || echo 0)
+        size=$("$bb" stat -c %s "$f")
+        [ "$size" -ge "$last" ] || last=0
+        [ "$size" -gt "$last" ] || continue
+        tail -c +$((last + 1)) "$f" | head -c $((size - last)) >"$edge/persist.tmp" || continue
+        # whole lines only: a name split across two copies would get past the filter
+        part=0
+        [ -z "$(tail -c 1 "$edge/persist.tmp")" ] || part=$(tail -n 1 "$edge/persist.tmp" | wc -c)
+        end=$((size - part))
+        [ "$end" -gt "$last" ] || continue
+        head -c $((end - last)) "$edge/persist.tmp" | grep -avi ssid >"$edge/persist.out"
+        [ $? -le 1 ] || continue   # 1 = every line filtered
+        # cat, not grep: busybox grep exits 0 on a full disk, and the offset must not move past lost lines
+        cat "$edge/persist.out" >>"$boot_log/$name" || continue
+        [ "$name" != kernel.log ] || "$bb" fsync "$boot_log/$name" || sync
+        echo "$end" >"$edge/off.$name"
+    done
+}
+# The RTC cannot be set, so remember real time as an offset from it (read back at boot).
+save_clock() {
+    rtc=$(cat /sys/class/rtc/rtc0/since_epoch 2>/dev/null) || return 0
+    now=$(date +%s)
+    [ -n "$rtc" ] && [ "$now" -ge 1767225600 ] || return 0
+    old=$(cat /boot/lisa-settings/rtc_offset 2>/dev/null)
+    case "$old" in ''|0*|*[!0-9]*) old=0 ;; esac   # anything else is a fatal arithmetic error in ash
+    d=$((now - rtc - old))
+    [ "${d#-}" -le 30 ] || {
+        echo $((now - rtc)) >/boot/lisa-settings/rtc_offset.new && mv /boot/lisa-settings/rtc_offset.new /boot/lisa-settings/rtc_offset
+        sync
+    }
+}
+# One old copy per file; 5 MB keeps the downloadable bundle small.
+rotate() {
+    [ -n "$boot_log" ] || return 0
+    for f in "$boot_log"/*; do
+        case "$f" in *.1) continue ;; esac
+        [ -f "$f" ] && [ "$("$bb" stat -c %s "$f")" -gt 5242880 ] && mv "$f" "$f.1"
+    done
+}
+# The agent touches agent.beat every few seconds; none for a whole period means it is stuck.
+check_agent() {
+    if [ -e "$edge/agent.beat" ]; then
+        rm -f "$edge/agent.beat"
+    elif alive agent; then
+        : >"$edge/agent.hung"
+        kill -9 "$(cat "$edge/agent.pid")"
+    fi
+}
+# weston is not restarted; report it once. The panel cannot run without it.
+weston=
+check_weston() {
+    if "$bb" pidof weston >/dev/null; then weston=up
+    elif [ "$weston" = up ]; then weston=gone; echo weston >>"$edge/restarts"
+    fi
+}
 # Keep the long-running services alive. Each restart is reported to the agent, which turns it into an event.
-# ponytail: 5 s pid polling; weston and the agent's own loop are not covered here.
+# ponytail: 5 s pid polling; run_agent looks after the agent.
 keep() {
-    ssh_seen=0; n=0
+    ssh_seen=0; n=0; beat_at=0
     while :; do
         if [ "$(cat /boot/lisa-settings/ssh_off 2>/dev/null)" = 1 ]; then
             ssh_seen=0
@@ -96,7 +197,14 @@ keep() {
             /usr/sbin/dropbear -r /etc/dropbear/dropbear_ed25519_host_key -s -g -E -p 22 -P "$edge/dropbear.pid" 2>>"$edge/dropbear.log"
             ssh_seen=1; sleep 1
         fi
-        alive dashboard || { echo panel >>"$edge/restarts"; start_dashboard; }
+        # kernel messages; restarted if the ring buffer ever overruns the reader
+        # ponytail: a restarted reader copies the whole ring buffer again; duplicates are harmless so far
+        [ ! -c /dev/kmsg ] || alive kmsg || { cat /dev/kmsg >>"$edge/kernel.log" 2>/dev/null & echo $! >"$edge/kmsg.pid"; }
+        persist
+        read -r up _ </proc/uptime
+        [ $((${up%.*} - beat_at)) -lt 110 ] || { beat_at=${up%.*}; check_agent; }
+        check_weston
+        [ "$weston" = gone ] || alive dashboard || { echo panel >>"$edge/restarts"; start_dashboard; }
         # ntpd stays resident, so a router that comes back late still sets the clock
         if [ "$(cat "$edge/dhcp.status" 2>/dev/null)" = bound ] && ! alive ntpd; then
             /usr/bin/ntpd -n -p pool.ntp.org -p time.cloudflare.com </dev/null >/dev/null 2>&1 &
@@ -120,6 +228,8 @@ keep() {
         n=$((n + 1))
         if [ "$n" -ge 12 ]; then
             n=0
+            save_clock
+            rotate
             for f in "$edge"/*.log "$edge"/*.out "$edge"/*.private; do
                 case "$f" in */scan.private) continue ;; esac
                 [ -f "$f" ] && [ "$("$bb" stat -c %s "$f")" -gt 1048576 ] && : >"$f"

@@ -14,6 +14,7 @@ static GtkWidget *top_win, *area;
 static GHashTable *kv;
 static char *boxes[8]; static int nbox, view, armed, lang, bright = 60, sliding;
 static gint64 armed_at; static double px, py;
+static char seq[24]; static gint64 seq_at; static int stale, shift_x, shift_y;
 static struct { double x, y, w, h; int a; } hit[24]; static int nhit;
 
 static const char *V(const char *k) { const char *v = g_hash_table_lookup(kv, k); return v ? v : ""; }
@@ -38,6 +39,9 @@ static void load(void) {
         g_strfreev(lines);
         g_free(s);
     }
+    gint64 now = g_get_monotonic_time(); /* not the file time: the wall clock jumps */
+    if (!seq_at || strcmp(seq, V("seq"))) { g_strlcpy(seq, V("seq"), sizeof seq); seq_at = now; }
+    stale = now - seq_at > 15 * G_USEC_PER_SEC;
     lang = slurp_int(UI "/lang", 0) == 1;
     if (!sliding) bright = CLAMP(slurp_int(UI "/brightness", 60), 10, 100);
 }
@@ -143,6 +147,7 @@ static void draw_qr(cairo_t *cr, double x, double y, double size) {
 static void paint(cairo_t *cr) {
     nhit = 0; ntmp = 0;
     color(cr, 0x000000); cairo_paint(cr);
+    if (stale) { text(cr, W / 2, H / 2, 1, 40, 1, MUTE, L("無法取得", "Unavailable")); return; }
     if (view == HOME) {
         cairo_pattern_t *g = cairo_pattern_create_radial(600, 270, 90, 600, 270, 600);
         cairo_pattern_add_color_stop_rgba(g, 0, .235, .549, 1, 1); cairo_pattern_add_color_stop_rgba(g, 1, .235, .549, 1, 0);
@@ -230,6 +235,10 @@ static gboolean on_draw(GtkWidget *w, cairo_t *cr, gpointer u) {
     (void)u;
     double sx = gtk_widget_get_allocated_width(w) / W, sy = gtk_widget_get_allocated_height(w) / H, s = MIN(sx, sy);
     color(cr, 0); cairo_paint(cr);
+    /* burn-in: move everything 0-4 px, one step a minute; to_virtual() undoes the same shift */
+    int minute = g_get_monotonic_time() / (60 * G_USEC_PER_SEC);
+    shift_x = minute % 5; shift_y = (minute / 5) % 5;
+    cairo_translate(cr, shift_x, shift_y);
     cairo_translate(cr, (gtk_widget_get_allocated_width(w) - W * s) / 2, (gtk_widget_get_allocated_height(w) - H * s) / 2);
     cairo_scale(cr, s, s);
     paint(cr);
@@ -237,7 +246,7 @@ static gboolean on_draw(GtkWidget *w, cairo_t *cr, gpointer u) {
 }
 static void to_virtual(double *x, double *y) {
     double w = gtk_widget_get_allocated_width(area), h = gtk_widget_get_allocated_height(area), s = MIN(w / W, h / H);
-    *x = (*x - (w - W * s) / 2) / s; *y = (*y - (h - H * s) / 2) / s;
+    *x = (*x - shift_x - (w - W * s) / 2) / s; *y = (*y - shift_y - (h - H * s) / 2) / s;
 }
 static int find(double x, double y) { for (int i = nhit - 1; i >= 0; i--) if (x >= hit[i].x && x <= hit[i].x + hit[i].w && y >= hit[i].y && y <= hit[i].y + hit[i].h) return hit[i].a; return A_NONE; }
 static void slide(double x) { bright = CLAMP((int)lround(10 + (x - 682) / 468 * 90), 10, 100); char b[8]; g_snprintf(b, sizeof b, "%d", bright); put("brightness", b); gtk_widget_queue_draw(area); }
@@ -287,7 +296,7 @@ static gboolean tick(gpointer u) {
     (void)u;
     load();
     if (armed && g_get_monotonic_time() - armed_at > 4 * G_USEC_PER_SEC) armed = 0;
-    gtk_widget_queue_draw(area);
+    if (stale || strcmp(V("screen"), "0")) gtk_widget_queue_draw(area); /* nothing to draw while blanked */
     return G_SOURCE_CONTINUE;
 }
 static gboolean on_usr1(gpointer u) {

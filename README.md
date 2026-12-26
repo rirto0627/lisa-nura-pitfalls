@@ -13,5 +13,5 @@
 
 ## 授權
 
-本 repo 自行撰寫的程式與文章採用 [MIT 授權](LICENSE)。`src/lisa-limits-kernel.config` 衍生自 Linux 核心的建置設定，建置時用到的核心、韌體與第三方工具各依其原本授權。
+本 repo 自行撰寫的程式與文章採用 [MIT 授權](LICENSE)。`src/lisa-limits-kernel.config` 與 `src/lisa-oci-kernel.config` 衍生自 Linux 核心的建置設定，建置時用到的核心、韌體與第三方工具各依其原本授權。
 `audit/` 內引用的第三方技能內容依其原本授權。

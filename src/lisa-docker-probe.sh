@@ -7,6 +7,19 @@ bb=$run/bin/busybox
 export DOCKER_HOST=unix://$edge/docker.sock
 export DOCKER_CONFIG=$edge/docker-client
 mkdir -p "$DOCKER_CONFIG" "$edge/docker-bin"
+# /dev/kmsg was never created, so dmesg and every kernel log reader came up empty
+[ -c /dev/kmsg ] || { rm -f /dev/kmsg; "$bb" mknod -m 600 /dev/kmsg c 1 11; }
+# The RTC runs off the battery but holds no date: add the offset saved after the last network time sync,
+# so containers and logs get the right time even before (or without) the network.
+restore_clock() {
+    rtc=$(cat /sys/class/rtc/rtc0/since_epoch 2>/dev/null)
+    off=$(cat /boot/lisa-settings/rtc_offset 2>/dev/null)
+    case "$rtc" in ''|*[!0-9]*) return 0 ;; esac
+    case "$off" in ''|0*|*[!0-9]*) return 0 ;; esac
+    [ "$(date +%s)" -lt 1767225600 ] && [ $((rtc + off)) -ge 1767225600 ] || return 0   # a reset RTC gives an old date
+    date -s "@$((rtc + off))" >/dev/null && echo "clock_restored=$(date -u +%FT%TZ)"
+}
+restore_clock
 status() { printf '%s\n' "$@" >"$edge/oci.status.new"; mv "$edge/oci.status.new" "$edge/oci.status"; }
 if [ -x /usr/sbin/iptables-legacy ]; then
     for command in iptables iptables-save iptables-restore ip6tables ip6tables-save ip6tables-restore; do
@@ -42,6 +55,9 @@ if ! grep -q " $data " /proc/mounts; then
         [ -b "$node" ] || "$bb" mknod -m 600 "$node" b "$(cut -d: -f1 "$d/dev")" "$(cut -d: -f2 "$d/dev")"
         [ "$(blkid -o value -s LABEL "$node" 2>/dev/null)" = LISADATA ] || break
         e2fsck -p "$node" >/dev/null 2>&1
+        rc=$?
+        echo "e2fsck_rc=$rc"
+        echo "$rc" >"$edge/e2fsck.rc"   # the agent turns 4 and up into an event
         mount -t ext4 -o noatime "$node" "$data"
         break
     done
@@ -67,7 +83,7 @@ fi
 mkdir -p /sys/fs/cgroup/lisa-docker
 for c in cpu cpuset io memory pids; do echo "+$c" >/sys/fs/cgroup/cgroup.subtree_control 2>/dev/null; done
 rm -f "$edge/docker.pid"
-/bin/sh -c 'echo $$ >/sys/fs/cgroup/lisa-docker/cgroup.procs; exec dockerd --host "$0" --data-root "$2" --exec-root "$1/docker-exec" --pidfile "$1/docker.pid" --storage-driver "$3" --log-level warn --log-opt max-size=5m --log-opt max-file=2' \
+/bin/sh -c 'echo $$ >/sys/fs/cgroup/lisa-docker/cgroup.procs; exec dockerd --host "$0" --data-root "$2" --exec-root "$1/docker-exec" --pidfile "$1/docker.pid" --storage-driver "$3" --ip 0.0.0.0 --log-level warn --log-opt max-size=5m --log-opt max-file=2' \
     "$DOCKER_HOST" "$edge" "$root" "$driver" </dev/null >>"$edge/dockerd.private" 2>&1 &
 for attempt in $(seq 1 60); do
     docker info >/dev/null 2>&1 && { echo docker_daemon=pass; exit 0; }
